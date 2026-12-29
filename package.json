@@ -1,0 +1,42 @@
+{
+  "name": "magpie-ziro",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hal-Wang17/magpie-ziro.git"
+  },
+  "homepage": "https://github.com/Hal-Wang17/magpie-ziro#readme",
+  "bugs": {
+    "url": "https://github.com/Hal-Wang17/magpie-ziro/issues"
+  },
+  "description": "Ziro 的 Magpie 供应商插件，支持 OpenAI Responses、按密钥发现模型和查询额度。",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "index.mjs",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode-plugin",
+    "provider",
+    "ziro"
+  ],
+  "magpie": {
+    "name": "Ziro",
+    "icon": "https://ziro.bot.cd/assets/favicon.svg",
+    "maxConcurrency": 4,
+    "summary": {
+      "zh": "用 Ziro 密钥接入 Responses，显示可用额度、等级和并发，提供签到与重置卡入口。",
+      "en": "OpenAI Responses for Ziro with model discovery, quota, level and concurrency details."
+    }
+  }
+}
