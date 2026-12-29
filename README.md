@@ -1,12 +1,14 @@
 # Ziro 供应商插件 · Magpie
 
-`magpie-ziro` 0.2.0 通过 OpenAI Responses 接入 Ziro。使用系统 Chrome 登录后，可以在 Magpie 账号卡片中签到、核销 404 重置卡、查看控制台与开发者名片统计。API Key 登录支持模型调用、模型列表和额度查询。
+`magpie-ziro` 0.2.1 通过 OpenAI Responses 接入 Ziro。使用系统 Chrome 登录后，可以在 Magpie 账号卡片中签到、核销 404 重置卡、查看控制台与开发者名片统计。API Key 登录支持模型调用、模型列表和额度查询。
 
 **数据授权**　Ziro 会把完整请求体、系统指令、工具定义和调用、模型回复、会话标识与用量交给第三方，用于模型训练和蒸馏。网站要求注册时同意这项授权，撤回授权需要注销账号。站点说明请求头、API Key 和 Cookie 不在记录范围，写入对话或工具结果的内容则属于请求体。[数据说明](https://ziro.bot.cd/docs#data)
 
-## 从 0.1.0 升级
+## 升级和重新登录
 
-在 Magpie 插件管理中把 `magpie-ziro` 更新到 **0.2.0**。打开原来的 Ziro 账号，选择 **重新登录 → 系统 Chrome 登录 → 复用当前 Magpie 账号的密钥**。在弹出的窗口登录对应的 Ziro 账号，等窗口自动关闭，再刷新账号额度。
+1. 在 Magpie 插件管理中将 `magpie-ziro` 更新到 **0.2.1**。打开原来的 Ziro 账号，选择 **重新登录 → 系统 Chrome 登录 → 复用当前 Magpie 账号的密钥**。
+2. 在弹出的临时 Chrome 窗口中手动完成 Cloudflare 验证，登录对应的 Ziro 账号。
+3. **看到 Ziro 控制台后，手动关闭本次临时窗口**。如果打开了多个同一临时身份的窗口，请全部关闭。回到 Magpie 等待账号验证完成，再刷新额度。
 
 ## 新安装
 
@@ -20,7 +22,12 @@ magpie plugin login ziro
 - **方式 1 · API Key**　在 Ziro 设置页创建密钥，复制后填入 Magpie。完整密钥只在创建时显示一次。[密钥管理](https://ziro.bot.cd/settings#keys)
 - **方式 2 · 系统 Chrome**　新账号可以选择「填写已有的 Ziro API Key」或「在 Ziro 创建一把名为 Magpie 的新密钥」。填写已有密钥时，插件会核对密钥前缀和有效状态。选择新建后，插件会在登录成功时向官网提交一次创建请求。
 
-系统 Chrome 登录使用专用临时窗口，等待时间为 5 分钟。插件按 Magpie 的账号代理设置连接网站，登录结束后关闭窗口并清理临时目录。若系统未能找到 Chrome，可将环境变量 `ZIRO_CHROME` 设为可执行文件的绝对路径。
+系统 Chrome 登录有 5 分钟时限。插件使用独立的临时浏览器配置和 Magpie 的账号代理设置。登录窗口关闭后，插件在本地空白页读取本次登录的 Ziro 会话，核对账号并清理临时目录。若系统未能找到 Chrome，可将环境变量 `ZIRO_CHROME` 设为可执行文件的绝对路径。
+
+### 浏览器登录排查
+
+- **Cloudflare 验证失败**　0.2.0 的登录窗口启用了 Chrome 远程调试，可能影响人机验证。0.2.1 改为普通 Chrome 窗口供本人登录。若仍失败，请核对 Magpie 账号代理与平时能登录官网的网络是否一致，检查 JavaScript 和 Cookie 权限，并记录「故障排除」里的错误码或 Ray ID。[Cloudflare 浏览器支持说明](https://developers.cloudflare.com/cloudflare-challenges/reference/supported-browsers/)
+- **关窗后未找到会话**　请确认控制台已经加载，且 Chrome 允许 Ziro 保留 Cookie。若网站仅签发关窗即失效的会话，插件无法在关窗后导入。此时仍可使用 API Key 调用模型和查询额度。
 
 ## 账号卡片与会话
 

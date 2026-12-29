@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import ZiroPlugin from "../index.mjs"
-import { proxyArgs } from "../browser.mjs"
+import { loginArgs, proxyArgs } from "../browser.mjs"
 import { resetState } from "../dashboard.mjs"
 import { openSession, scopedCookies, sealSession, SITE } from "../session.mjs"
 
@@ -55,6 +55,15 @@ async function fixture(handle, options = {}) {
   return { ...plugin, calls, closed: () => closed, login: plugin.auth.methods[1].authorize }
 }
 
+test("人工验证使用独立的普通 Chrome 窗口，仅在关窗后读取会话", () => {
+  const args = loginArgs("test profile", "http://127.0.0.1:8000")
+  assert.ok(args.includes("--user-data-dir=test profile"))
+  assert.ok(args.includes("--proxy-server=http://127.0.0.1:8000"))
+  assert.ok(args.includes("--new-window"))
+  assert.equal(args.at(-1), SITE + "/login?next=%2Fconsole")
+  assert.ok(args.every(arg => !/^--(?:remote-debugging|headless|enable-automation)/.test(arg)))
+})
+
 test("Chrome 登录只导入 Ziro 站点的有效会话，代理遵循宿主设置", () => {
   assert.equal(scopedCookies([
     { name: "fixture", value: "offline", domain: "ziro.bot.cd", expires: -1 },
@@ -75,6 +84,7 @@ test("重新登录复用旧密钥，保存网页会话并处理站点轮换", as
     })
   })
   const flow = await app.login({ keyMode: "reuse" }, { account: { key } })
+  assert.match(flow.instructions, /控制台.*手动关闭/)
   const result = await flow.callback()
   assert.equal(result.type, "success")
   assert.equal(result.key, key)

@@ -101,7 +101,7 @@ export function webAccount(input, { fetchImpl, validateKey, browser = openChrome
         const window = await browser({ proxy, signal })
         return {
           url: "", method: "auto", opened: true,
-          instructions: "请在弹出的 Chrome 窗口登录 Ziro。进入控制台后会自动保存此账号的网页会话并关闭临时窗口。",
+          instructions: "请在 5 分钟内用弹出的 Chrome 窗口完成验证并登录 Ziro。看到控制台后，手动关闭本次临时窗口，Magpie 将验证并保存会话。",
           cancel: window.close,
           async callback(_code, { signal: callbackSignal } = {}) {
             const stop = callbackSignal ?? signal
