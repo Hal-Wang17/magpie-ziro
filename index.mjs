@@ -1,12 +1,10 @@
-const SITE = "https://ziro.bot.cd"
+import { webAccount, webLinks } from "./account.mjs"
+import { SITE } from "./session.mjs"
+
 const API = SITE + "/v1"
 const SDK = "@ai-sdk/openai"
 const PROVIDER = "ziro"
 const KEYS = SITE + "/settings#keys"
-const LINKS = [
-  { id: "console", label: "官网签到与重置卡", url: SITE + "/console" },
-  { id: "requests", label: "请求明细", url: SITE + "/requests" },
-]
 
 function keyOf(auth) {
   const key = auth?.key ?? auth?.access
@@ -78,7 +76,7 @@ function quotaCard(data) {
   return {
     kind: "balance", plan: plan ? "Ziro · " + plan : "Ziro",
     balance: String(balance) + " 额度", windows,
-    actions: LINKS.map(({ id, label }) => ({ id, label })),
+    actions: webLinks,
   }
 }
 
@@ -105,12 +103,18 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
     throw apiError(response.status)
   }
 
-  async function authorize(values = {}, { signal } = {}) {
+  const web = webAccount(input, {
+    fetchImpl, browser: options.browser,
+    validateKey: async (key, signal) => quotaCard(await read("/quota", key, signal)),
+  })
+
+  async function authorize(values = {}, { signal, account } = {}) {
     const key = keyOf({ key: values.apiKey })
     if (!/^sk-ziro-[!-~]+$/.test(key)) return { type: "failed", error: "请填写完整的 Ziro API Key。" }
     try {
       quotaCard(await read("/quota", key, signal))
-      return { type: "success", key }
+      const metadata = account?.key === key && account.metadata?.ziroSession ? account.metadata : undefined
+      return { type: "success", key, ...(metadata ? { metadata } : {}) }
     } catch (error) {
       return { type: "failed", error: signal?.aborted ? "已取消登录" : error.message }
     }
@@ -123,8 +127,32 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
   }
 
   async function usage(getAuth, _provider, { signal } = {}) {
-    const key = keyOf(await getAuth())
+    const auth = await getAuth()
+    const key = keyOf(auth)
     if (!key) return { error: "请先登录 Ziro。", windows: [] }
+    if (auth.metadata?.ziroSession) {
+      const [panel, quota] = await Promise.allSettled([
+        web.usage(auth, signal), read("/quota", key, signal).then(quotaCard),
+      ])
+      signal?.throwIfAborted()
+      if (panel.status === "fulfilled") {
+        const card = panel.value
+        if (quota.status === "fulfilled") {
+          const models = quota.value.windows.find(item => item.name === "已解锁模型")
+          if (models) card.windows.splice(1, 0, models)
+        } else {
+          card.windows.push({ name: "模型密钥", display: quota.reason.message, aside: true })
+        }
+        return card
+      }
+      const message = web.failure(panel.reason)
+      if (quota.status === "rejected") {
+        return { error: message + " " + quota.reason.message, signIn: quota.reason.signIn ?? "kept", windows: [] }
+      }
+      const card = quota.value
+      card.windows.push({ name: "网页登录", display: message, aside: true })
+      return { ...card, signIn: "kept" }
+    }
     try {
       return quotaCard(await read("/quota", key, signal))
     } catch (error) {
@@ -177,10 +205,12 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
     provider: { id: PROVIDER, models },
     auth: {
       provider: PROVIDER, maxConcurrency: 4, loader, usage,
-      async action(_getAuth, _provider, { id }) {
-        const link = LINKS.find(item => item.id === id)
-        if (!link) throw new Error("未知的 Ziro 操作。")
-        return { url: link.url }
+      action: web.action, checkin: web.checkin,
+      same(first, second) {
+        if (first?.key && first.key === second?.key) return true
+        const id = first?.metadata?.ziroUserId
+        if (id && second?.metadata?.ziroUserId) return id === second.metadata.ziroUserId
+        return undefined
       },
       methods: [{
         type: "api", label: "Ziro API Key 登录", authorize,
@@ -188,7 +218,7 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
           type: "password", key: "apiKey",
           message: "在 " + KEYS + " 创建并填入密钥。Ziro 会将完整编程会话提供给第三方用于模型训练和蒸馏。",
         }],
-      }],
+      }, web.chromeMethod],
     },
   }
 }

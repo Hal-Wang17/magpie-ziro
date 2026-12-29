@@ -1,6 +1,6 @@
 {
   "name": "magpie-ziro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Hal-Wang17/magpie-ziro.git"
@@ -9,7 +9,7 @@
   "bugs": {
     "url": "https://github.com/Hal-Wang17/magpie-ziro/issues"
   },
-  "description": "Ziro 的 Magpie 供应商插件，支持 OpenAI Responses、按密钥发现模型和查询额度。",
+  "description": "Ziro 的 Magpie 供应商插件，支持系统 Chrome 登录、每日签到、404 重置卡、控制台与开发者名片。",
   "type": "module",
   "main": "./index.mjs",
   "exports": "./index.mjs",
@@ -18,6 +18,10 @@
   },
   "files": [
     "index.mjs",
+    "account.mjs",
+    "browser.mjs",
+    "dashboard.mjs",
+    "session.mjs",
     "README.md"
   ],
   "scripts": {
@@ -35,8 +39,8 @@
     "icon": "https://ziro.bot.cd/assets/favicon.svg",
     "maxConcurrency": 4,
     "summary": {
-      "zh": "用 Ziro 密钥接入 Responses，显示可用额度、等级和并发，提供签到与重置卡入口。",
-      "en": "OpenAI Responses for Ziro with model discovery, quota, level and concurrency details."
+      "zh": "通过 Chrome 或 API Key 接入 Ziro Responses。网页登录支持每日签到、404 重置卡核销、控制台和名片统计。",
+      "en": "Ziro Responses with Chrome or API key sign-in, daily check-in, 404 passes, dashboard and developer card metrics."
     }
   }
 }
