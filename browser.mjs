@@ -7,6 +7,8 @@ import { isAbsolute, join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { PanelError, SITE, scopedCookies } from "./session.mjs"
 
+const LOGIN_TIMEOUT_MS = 300_000
+
 function chromePath() {
   const env = process.env
   const paths = process.platform === "win32"
@@ -86,6 +88,10 @@ export function loginArgs(directory, proxy) {
   return [
     "--user-data-dir=" + directory, "--no-first-run", "--no-default-browser-check",
     "--disable-background-mode", "--disable-sync", ...proxyArgs(proxy),
+    // Keep Chrome's accessibility tree current when Magpie covers the window.
+    ...(process.platform === "win32" ? [
+      "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows",
+    ] : []),
     "--new-window", SITE + "/login?next=%2Fconsole",
   ]
 }
@@ -97,6 +103,63 @@ function launch(program, args, hidden) {
     child.once("error", () => resolve(null))
   })
   return { child, exited }
+}
+
+// The public /console shell already has the dashboard title while it checks
+// the account. Wait for a signed-in UI element in this Chrome process only.
+function watchConsole(browser) {
+  const powershell = join(process.env.SystemRoot || "C:/Windows", "System32/WindowsPowerShell/v1.0/powershell.exe")
+  const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$chrome = Get-Process -Id ${browser.child.pid}
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$scope = [System.Windows.Automation.TreeScope]::Descendants
+$document = [System.Windows.Automation.PropertyCondition]::new(
+  [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)
+$checkin = [System.Windows.Automation.PropertyCondition]::new(
+  [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'checkin-btn')
+
+function Test-ZiroConsole($handle) {
+  $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+  if ($window.Current.ProcessId -ne $chrome.Id) { return $false }
+  $page = $window.FindFirst($scope, $document)
+  if (!$page -or $page.Current.Name -ne '控制台 · Ziro') { return $false }
+  $url = $page.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
+  if (($url -split '[?#]', 2)[0].TrimEnd('/') -cne '${SITE}/console') { return $false }
+  $button = $page.FindFirst($scope, $checkin)
+  if ($button -and $button.Current.Name -match '^(今日已签到|每日签到\s*\+|连签\d+天\s*\+)') { return $true }
+  $text = $null
+  if (!$page.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$text)) { return $false }
+  return $null -ne $text.DocumentRange.FindText(' · 信任分 ', $false, $false)
+}
+
+$timer = [System.Diagnostics.Stopwatch]::StartNew()
+while (!$chrome.HasExited -and $timer.ElapsedMilliseconds -lt ${LOGIN_TIMEOUT_MS}) {
+  Start-Sleep -Milliseconds 700
+  $chrome.Refresh()
+  if ($chrome.MainWindowTitle -notlike '*控制台 · Ziro*') { continue }
+  $handle = $chrome.MainWindowHandle
+  try {
+    if (!(Test-ZiroConsole $handle)) { continue }
+    $chrome.Refresh()
+    if ($chrome.MainWindowHandle -ne $handle -or $chrome.MainWindowTitle -notlike '*控制台 · Ziro*') { continue }
+    if ($chrome.CloseMainWindow()) { break }
+  } catch [System.Windows.Automation.ElementNotAvailableException] { continue }
+}
+`
+  // An unavailable accessibility service leaves manual close as a fallback.
+  let watcher
+  try {
+    watcher = spawn(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
+      windowsHide: true, stdio: "ignore",
+    })
+  } catch {
+    return
+  }
+  watcher.on("error", () => {})
+  browser.exited.then(() => {
+    if (watcher.exitCode == null && watcher.pid) watcher.kill()
+  })
 }
 
 async function blankPage(send, signal) {
@@ -148,7 +211,7 @@ export async function openChrome({ proxy, signal } = {}) {
   const program = chromePath()
   const directory = await mkdtemp(join(tmpdir(), "magpie-ziro-"))
   const cancel = new AbortController()
-  const timeout = AbortSignal.timeout(300_000)
+  const timeout = AbortSignal.timeout(LOGIN_TIMEOUT_MS)
   const stop = AbortSignal.any([cancel.signal, timeout, ...(signal ? [signal] : [])])
   let browser, reading, closing
   function close() {
@@ -167,6 +230,7 @@ export async function openChrome({ proxy, signal } = {}) {
     browser = launch(program, loginArgs(directory, proxy), false)
     stop.addEventListener("abort", close, { once: true })
     await once(browser.child, "spawn")
+    if (process.platform === "win32" && !stop.aborted) watchConsole(browser)
     return {
       close,
       async login(callbackSignal) {
@@ -175,7 +239,7 @@ export async function openChrome({ proxy, signal } = {}) {
           callbackSignal?.throwIfAborted()
           const code = await browser.exited
           stop.throwIfAborted()
-          if (code !== 0) throw new PanelError("Chrome 异常退出，请完成 Ziro 登录后正常关窗。")
+          if (code !== 0) throw new PanelError("Chrome 异常退出，请重新登录并等待 Ziro 控制台加载。")
           reading ??= readSession(program, directory, stop)
           const cookie = await reading
           stop.throwIfAborted()
@@ -184,7 +248,7 @@ export async function openChrome({ proxy, signal } = {}) {
           if (timeout.aborted) throw new PanelError("Ziro 登录超过 5 分钟，请重试。")
           if (stop.aborted || callbackSignal?.aborted) throw new PanelError("已取消 Ziro 登录。")
           if (error instanceof PanelError) throw error
-          throw new PanelError("无法读取本次 Chrome 会话，请确认已进入控制台并关闭临时窗口。")
+          throw new PanelError("无法读取本次 Chrome 会话，请重新登录并等待 Ziro 控制台加载。")
         } finally {
           callbackSignal?.removeEventListener("abort", close)
         }

@@ -1,4 +1,5 @@
 import { webAccount, webLinks } from "./account.mjs"
+import { resetButton } from "./dashboard.mjs"
 import { SITE } from "./session.mjs"
 
 const API = SITE + "/v1"
@@ -76,7 +77,7 @@ function quotaCard(data) {
   return {
     kind: "balance", plan: plan ? "Ziro · " + plan : "Ziro",
     balance: String(balance) + " 额度", windows,
-    actions: webLinks,
+    actions: [resetButton, ...webLinks],
   }
 }
 

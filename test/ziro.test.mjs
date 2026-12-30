@@ -45,6 +45,9 @@ test("登录和额度查询只使用密钥额度接口，0 余额有效", async 
   }
   const consoleAction = await plugin.auth.action(getAuth, {}, { id: "console" })
   assert.equal(consoleAction.url, "https://ziro.bot.cd/console")
+  assert.deepEqual(card.actions.map(a => a.label), ["重置卡", "打开控制台", "开发者名片"])
+  assert.match((await plugin.auth.action(getAuth, {}, { id: card.actions[0].id })).message, /系统 Chrome/)
+  await assert.rejects(plugin.auth.action(getAuth, {}, { id: "requests" }), /未知/)
   await assert.rejects(plugin.auth.action(getAuth, {}, { id: "other" }))
   assert.equal(plugin.calls.length, 2)
 })

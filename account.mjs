@@ -1,11 +1,10 @@
 import { openChrome } from "./browser.mjs"
-import { dashboard, resetState } from "./dashboard.mjs"
+import { dashboard, resetButton, resetState } from "./dashboard.mjs"
 import { openSession, panelClient, PanelError, RELOGIN, sealSession, SITE } from "./session.mjs"
 
 const links = [
   { id: "console", label: "打开控制台", path: "/console" },
   { id: "card", label: "开发者名片", path: "/card" },
-  { id: "requests", label: "请求明细", path: "/requests" },
 ]
 export const webLinks = links.map(({ id, label }) => ({ id, label }))
 const needBrowser = "请在该账号上选择系统 Chrome 重新登录，启用签到、重置卡和名片。"
@@ -101,7 +100,9 @@ export function webAccount(input, { fetchImpl, validateKey, browser = openChrome
         const window = await browser({ proxy, signal })
         return {
           url: "", method: "auto", opened: true,
-          instructions: "请在 5 分钟内用弹出的 Chrome 窗口完成验证并登录 Ziro。看到控制台后，手动关闭本次临时窗口，Magpie 将验证并保存会话。",
+          instructions: process.platform === "win32"
+            ? "请在 5 分钟内用弹出的 Chrome 完成验证并登录 Ziro。让控制台保持可见，显示账号信息后窗口会自动关闭。若窗口仍在，可手动关闭本次临时窗口。"
+            : "请在 5 分钟内用弹出的 Chrome 完成验证并登录 Ziro。看到控制台的账号信息后，请手动关闭本次临时窗口。",
           cancel: window.close,
           async callback(_code, { signal: callbackSignal } = {}) {
             const stop = callbackSignal ?? signal
@@ -206,6 +207,16 @@ export function webAccount(input, { fetchImpl, validateKey, browser = openChrome
   async function action(getAuth, _provider, { id, signal } = {}) {
     const link = links.find(item => item.id === id)
     if (link) return { url: SITE + link.path }
+    if (id === resetButton.id) {
+      const auth = await getAuth()
+      if (!auth?.metadata?.ziroSession) return { message: needBrowser }
+      // A status button has no confirmation dialog. If eligibility changed,
+      // let Magpie refresh the card before offering a specific pass to use.
+      return withPanel(auth, signal, (_panel, me) => {
+        const state = resetState(me)
+        return { message: state.action ? state.message + "，请刷新账号后确认使用。" : state.message }
+      })
+    }
     if (!["checkin", "redeem-monthly", "redeem-bonus"].includes(id)) throw new PanelError("未知的 Ziro 操作。")
     const auth = await getAuth()
     const result = await reward(auth, id, signal)

@@ -8,6 +8,8 @@ const percent = value => Number.isFinite(value) ? number(value) + "%" : "—"
 const rate = value => percent(value <= 1 && Number.isFinite(value) ? value * 100 : value)
 const pair = (a, b) => number(a) + "/" + number(b)
 
+export const resetButton = { id: "reset-status", label: "重置卡" }
+
 export function resetState(me) {
   const cards = me.resetCards
   const blocked = message => ({ message })
@@ -33,7 +35,7 @@ export function resetState(me) {
   const id = monthly ? "redeem-monthly" : "redeem-bonus"
   return {
     message: "可使用" + label + "补充 " + number(credit) + " 额度",
-    action: { id, label: "核销 1 张" + label, confirm: "确认使用 1 张" + label + "，补充 " + number(credit) + " 额度？" },
+    action: { id, label: resetButton.label, confirm: "确认使用 1 张" + label + "，补充 " + number(credit) + " 额度？" },
   }
 }
 
@@ -98,12 +100,12 @@ export function dashboard(me, card, summary, links) {
     windows.push(row("每日签到", state + " · 连续 " + number(checkin.streak) + " 天"))
     if (checkin.checkedInToday === false) actions.push({ id: "checkin", label: "立即签到" })
   }
+  const reset = resetState(me)
   if (resetCards) {
-    const state = resetState(me)
     windows.push(row("404 重置卡", "月卡剩余 " + pair(resetCards.monthlyRemaining, resetCards.monthlyLimit) + " · 永久赠卡 " + number(resetCards.bonusRemaining) + " 张"))
-    windows.push(row("重置卡条件", state.message))
-    if (state.action) actions.push(state.action)
+    windows.push(row("重置卡条件", reset.message))
   }
+  actions.push(reset.action ?? resetButton, ...links)
   const limit = concurrency?.limit ?? benefits?.effectiveConcurrency
   const active = concurrency?.active
   if (limit != null) {
@@ -113,6 +115,6 @@ export function dashboard(me, card, summary, links) {
   windows.push(...growthRows(me), ...usageRows(summary), ...cardRows(card))
   return {
     kind: "balance", user: text(user.username), plan: "Ziro · L" + user.level,
-    balance: String(balance) + " 额度", windows, actions: [...actions, ...links].slice(0, 4),
+    balance: String(balance) + " 额度", windows, actions,
   }
 }
