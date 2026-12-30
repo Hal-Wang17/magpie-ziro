@@ -1,6 +1,6 @@
 {
   "name": "magpie-ziro",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Hal-Wang17/magpie-ziro.git"
@@ -20,6 +20,7 @@
     "index.mjs",
     "account.mjs",
     "browser.mjs",
+    "concurrency.mjs",
     "dashboard.mjs",
     "session.mjs",
     "README.md"
@@ -37,7 +38,6 @@
   "magpie": {
     "name": "Ziro",
     "icon": "https://ziro.bot.cd/assets/favicon.svg",
-    "maxConcurrency": 4,
     "summary": {
       "zh": "通过 Chrome 或 API Key 接入 Ziro Responses。网页登录支持每日签到、404 重置卡核销、控制台和名片统计。",
       "en": "Ziro Responses with Chrome or API key sign-in, daily check-in, 404 passes, dashboard and developer card metrics."

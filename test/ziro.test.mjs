@@ -26,7 +26,7 @@ test("登录和额度查询只使用密钥额度接口，0 余额有效", async 
   await plugin.config(config)
   assert.equal(config.provider.ziro.npm, "@ai-sdk/openai")
   assert.equal(config.provider.ziro.api, api)
-  assert.equal(plugin.auth.maxConcurrency, 4)
+  assert.equal(plugin.auth.maxConcurrency, undefined)
   assert.deepEqual(await plugin.provider.models({}, {}), {})
   assert.deepEqual(await plugin.auth.loader(async () => undefined), {})
   assert.equal((await method.authorize({ apiKey: "wrong" })).type, "failed")
@@ -72,7 +72,9 @@ test("每把密钥分别刷新可用模型，保留上下文和原生 Responses 
 
 test("按原样转发工具、缓存键、上下文与 SSE，重登后使用最新密钥", async () => {
   const stream = 'event: response.completed\ndata: {"type":"response.completed"}\n\n'
-  const { auth, calls } = await mockPlugin(() => new Response(stream, { headers: { "content-type": "text/event-stream" } }))
+  const { auth, calls } = await mockPlugin(request => request.method === "GET"
+    ? Response.json(quota)
+    : new Response(stream, { headers: { "content-type": "text/event-stream" } }))
   let key = sample
   const loader = await auth.loader(async () => ({ key }))
   key += "2"
@@ -83,13 +85,14 @@ test("按原样转发工具、缓存键、上下文与 SSE，重登后使用最�
   } })
   const response = await loader.fetch(request)
   assert.equal(await response.text(), stream)
-  assert.equal(calls.length, 1)
-  assert.equal(await calls[0].text(), body)
-  assert.equal(calls[0].headers.get("idempotency-key"), "once")
-  assert.equal(calls[0].headers.get("authorization"), "Bearer " + key)
-  assert.equal(calls[0].headers.get("cookie"), null)
-  assert.equal(calls[0].headers.get("x-api-key"), null)
-  assert.equal(calls[0].redirect, "error")
+  assert.deepEqual(calls.map(r => r.method), ["GET", "POST"])
+  const [, sent] = calls
+  assert.equal(await sent.text(), body)
+  assert.equal(sent.headers.get("idempotency-key"), "once")
+  assert.equal(sent.headers.get("authorization"), "Bearer " + key)
+  assert.equal(sent.headers.get("cookie"), null)
+  assert.equal(sent.headers.get("x-api-key"), null)
+  assert.equal(sent.redirect, "error")
 })
 
 test("拦截其他域名、Chat Completions、站内写操作和已取消请求", async () => {
@@ -106,14 +109,17 @@ test("拦截其他域名、Chat Completions、站内写操作和已取消请求"
 })
 
 test("返回上游限流和重试时间，单个请求只提交一次", async () => {
-  const { auth, calls } = await mockPlugin(() => Response.json({ error: { code: "CONCURRENCY_LIMIT" } },
+  const { auth, calls } = await mockPlugin(request => request.method === "GET" ? Response.json(quota) : Response.json({ error: { code: "CONCURRENCY_LIMIT" } },
     { status: 429, headers: { "retry-after": "8" } }))
   const loader = await auth.loader(getAuth)
   const response = await loader.fetch("responses", { body: '{"model":"a","input":"offline"}' })
   assert.equal(response.status, 429)
   assert.equal(response.headers.get("retry-after"), "8")
-  assert.equal(calls[0].headers.get("content-type"), "application/json")
-  assert.equal(calls.length, 1)
+  assert.equal(calls[1].headers.get("content-type"), "application/json")
+  assert.deepEqual(calls.map(r => r.method), ["GET", "POST"])
+  assert.equal((await response.json()).error.code, "CONCURRENCY_LIMIT")
+  await (await loader.fetch("responses", { body: "{}" })).text()
+  assert.deepEqual(calls.map(r => r.method), ["GET", "POST", "GET", "POST"])
 })
 
 test("处理失效密钥、异常响应及取消，错误信息不回显密钥", async () => {

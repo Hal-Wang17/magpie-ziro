@@ -1,5 +1,6 @@
-import { webAccount, webLinks } from "./account.mjs"
-import { resetButton } from "./dashboard.mjs"
+import { metadataForKey, webAccount, webLinks } from "./account.mjs"
+import { accountQueues, concurrency } from "./concurrency.mjs"
+import { dashboard, resetButton } from "./dashboard.mjs"
 import { SITE } from "./session.mjs"
 
 const API = SITE + "/v1"
@@ -14,7 +15,7 @@ function keyOf(auth) {
 
 function apiError(status) {
   const message = {
-    401: "Ziro API Key 无效，请在设置中核对密钥。",
+    401: "Ziro 拒绝了当前 API Key，请在原账号选择「重新登录 → Ziro API Key 登录」并填写有效密钥。",
     402: "Ziro 额度不足，请在控制台查看签到和重置卡。",
     403: "Ziro 拒绝访问，请检查密钥状态、数据授权和账号权限。",
     429: "Ziro 正在限流，请稍后重试。",
@@ -68,9 +69,8 @@ function quotaCard(data) {
   const level = String(data.level ?? "").trim()
   const plan = /^\d+$/.test(level) ? "L" + level : level
   const windows = [{ name: "可用额度", balance, unit: "额度" }]
-  if (Number.isInteger(Number(data.effective_concurrency)) && Number(data.effective_concurrency) > 0) {
-    windows.push({ name: "账号并发上限", display: data.effective_concurrency + " 路", aside: true })
-  }
+  const limit = concurrency(data.effective_concurrency)
+  if (limit) windows.push({ name: "账号并发上限", display: limit + " 路", aside: true })
   if (Array.isArray(data.available_models)) {
     windows.push({ name: "已解锁模型", display: data.available_models.length + " 个", aside: true })
   }
@@ -83,6 +83,7 @@ function quotaCard(data) {
 
 export const ZiroPlugin = async (input = {}, options = {}) => {
   const fetchImpl = options.fetch ?? input.fetch ?? globalThis.fetch
+  const queueFor = accountQueues(input.magpie)
 
   async function read(path, key, signal) {
     const timeout = AbortSignal.timeout(10_000)
@@ -114,7 +115,8 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
     if (!/^sk-ziro-[!-~]+$/.test(key)) return { type: "failed", error: "请填写完整的 Ziro API Key。" }
     try {
       quotaCard(await read("/quota", key, signal))
-      const metadata = account?.key === key && account.metadata?.ziroSession ? account.metadata : undefined
+      const metadata = await metadataForKey(account, key, fetchImpl, signal)
+      signal?.throwIfAborted()
       return { type: "success", key, ...(metadata ? { metadata } : {}) }
     } catch (error) {
       return { type: "failed", error: signal?.aborted ? "已取消登录" : error.message }
@@ -124,42 +126,53 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
   async function models(_provider, { auth, signal } = {}) {
     const key = keyOf(auth)
     if (!key) return {}
-    return catalog(await read("/models", key, signal))
+    try {
+      return catalog(await read("/models", key, signal))
+    } catch (error) {
+      if (error.signIn !== "expired") throw error
+      // A transient refusal from the catalogue alone cannot invalidate a key.
+      const quota = await read("/quota", key, signal)
+      queueFor(auth, key).update(quota.effective_concurrency)
+      if (Array.isArray(quota.available_models)) return catalog({ data: quota.available_models })
+      throw new Error("Ziro 密钥额度可用，暂时无法读取模型列表。")
+    }
   }
 
   async function usage(getAuth, _provider, { signal } = {}) {
     const auth = await getAuth()
     const key = keyOf(auth)
     if (!key) return { error: "请先登录 Ziro。", windows: [] }
-    if (auth.metadata?.ziroSession) {
-      const [panel, quota] = await Promise.allSettled([
-        web.usage(auth, signal), read("/quota", key, signal).then(quotaCard),
-      ])
-      signal?.throwIfAborted()
-      if (panel.status === "fulfilled") {
-        const card = panel.value
-        if (quota.status === "fulfilled") {
-          const models = quota.value.windows.find(item => item.name === "已解锁模型")
-          if (models) card.windows.splice(1, 0, models)
-        } else {
-          card.windows.push({ name: "模型密钥", display: quota.reason.message, aside: true })
-        }
-        return card
+    const [quota, panel] = await Promise.allSettled([
+      read("/quota", key, signal).then(data => ({ card: quotaCard(data), limit: concurrency(data.effective_concurrency) })),
+      auth.metadata?.ziroSession ? web.usage(auth, signal) : undefined,
+    ])
+    signal?.throwIfAborted()
+    const limit = quota.value?.limit ?? panel.value?.limit
+    queueFor(auth, key).update(limit)
+    if (panel.value) {
+      const card = dashboard(panel.value, webLinks, limit)
+      if (quota.reason) {
+        // A working website session says nothing about the model API key.
+        // A clean usage result would clear Magpie's model sign-in warning.
+        card.signIn = quota.reason.signIn ?? "kept"
+        card.windows.splice(1, 0, { name: "模型密钥", display: quota.reason.message, aside: true })
+      } else {
+        const models = quota.value.card.windows.find(item => item.name === "已解锁模型")
+        if (models) card.windows.splice(1, 0, models)
       }
-      const message = web.failure(panel.reason)
-      if (quota.status === "rejected") {
-        return { error: message + " " + quota.reason.message, signIn: quota.reason.signIn ?? "kept", windows: [] }
-      }
-      const card = quota.value
+      return card
+    }
+    const message = panel.reason && web.failure(panel.reason)
+    if (quota.reason) {
+      const error = [message, quota.reason.message].filter(Boolean).join(" ")
+      return { error, signIn: quota.reason.signIn ?? "kept", windows: [] }
+    }
+    const { card } = quota.value
+    if (message) {
       card.windows.push({ name: "网页登录", display: message, aside: true })
-      return { ...card, signIn: "kept" }
+      card.signIn = "kept"
     }
-    try {
-      return quotaCard(await read("/quota", key, signal))
-    } catch (error) {
-      signal?.throwIfAborted()
-      return { error: error.message, signIn: error.signIn ?? "kept", windows: [] }
-    }
+    return card
   }
 
   async function loader(getAuth) {
@@ -182,7 +195,8 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
         }
         const signal = init.signal ?? request?.signal
         signal?.throwIfAborted()
-        const key = keyOf(await getAuth())
+        const auth = await getAuth()
+        const key = keyOf(auth)
         if (!key) throw new Error("请重新登录 Ziro。")
         const headers = new Headers(init.headers ?? request?.headers)
         for (const name of ["cookie", "proxy-authorization", "x-api-key", "x-goog-api-key", "host", "content-length"]) {
@@ -190,7 +204,17 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
         }
         headers.set("authorization", "Bearer " + key)
         if (inference && !headers.has("content-type")) headers.set("content-type", "application/json")
-        return fetchImpl(request ?? url, { ...init, method, headers, signal, credentials: "omit", redirect: "error" })
+        const send = () => fetchImpl(request ?? url, { ...init, method, headers, signal, credentials: "omit", redirect: "error" })
+        if (!inference) return send()
+        return queueFor(auth, key).run(
+          async probeSignal => (await read("/quota", key, probeSignal)).effective_concurrency,
+          async () => {
+            if (keyOf(await getAuth()) !== key) throw new Error("Ziro 账号已切换，请重新发送请求。")
+            signal?.throwIfAborted()
+            return send()
+          },
+          signal,
+        )
       },
     }
   }
@@ -205,7 +229,7 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
     },
     provider: { id: PROVIDER, models },
     auth: {
-      provider: PROVIDER, maxConcurrency: 4, loader, usage,
+      provider: PROVIDER, loader, usage,
       action: web.action, checkin: web.checkin,
       same(first, second) {
         if (first?.key && first.key === second?.key) return true

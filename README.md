@@ -1,12 +1,12 @@
 # Ziro 供应商插件 · Magpie
 
-`magpie-ziro` 0.2.2 通过 OpenAI Responses 接入 Ziro。使用系统 Chrome 登录后，可以在 Magpie 账号卡片中签到、核销 404 重置卡、查看控制台与开发者名片统计。API Key 登录支持模型调用、模型列表和额度查询。
+`magpie-ziro` 0.2.3 通过 OpenAI Responses 接入 Ziro，按账号同步上游并发上限。使用系统 Chrome 登录后，可以在 Magpie 账号卡片中签到、核销 404 重置卡、查看控制台与开发者名片统计。API Key 登录支持模型调用、模型列表和额度查询。
 
 **数据授权**　Ziro 会把完整请求体、系统指令、工具定义和调用、模型回复、会话标识与用量交给第三方，用于模型训练和蒸馏。网站要求注册时同意这项授权，撤回授权需要注销账号。站点说明请求头、API Key 和 Cookie 不在记录范围，写入对话或工具结果的内容则属于请求体。[数据说明](https://ziro.bot.cd/docs#data)
 
 ## 升级和重新登录
 
-1. 在 Magpie 插件管理中将 `magpie-ziro` 更新到 **0.2.2**。已登录的账号刷新额度即可看到新按钮。需要绑定网页会话时，打开原来的 Ziro 账号，选择 **重新登录 → 系统 Chrome 登录 → 复用当前 Magpie 账号的密钥**。
+1. 在 Magpie 插件管理中将 `magpie-ziro` 更新到 **0.2.3**。已登录的账号刷新额度即可同步并发上限。需要绑定网页会话时，打开原来的 Ziro 账号，选择 **重新登录 → 系统 Chrome 登录 → 复用当前 Magpie 账号的密钥**。
 2. 在弹出的临时 Chrome 窗口中手动完成 Cloudflare 验证，登录对应的 Ziro 账号。
 3. **Windows 会在 Ziro 控制台显示账号信息后自动关闭本次临时窗口**。请让控制台标签页保持可见。若窗口仍在，或使用 macOS、Linux，看到账号信息后可手动关闭临时窗口。回到 Magpie 等待账号验证完成，再刷新额度。
 
@@ -24,7 +24,9 @@ magpie plugin login ziro
 
 系统 Chrome 登录有 5 分钟时限。插件使用独立的临时浏览器配置和 Magpie 的账号代理设置。Windows 通过系统辅助功能核对本次 Chrome 的窗口、控制台网址和登录后显示的签到状态或信任分。窗口关闭后，插件在本地空白页读取本次登录的 Ziro 会话，核对账号并清理临时目录。若系统未能找到 Chrome，可将环境变量 `ZIRO_CHROME` 设为可执行文件的绝对路径。
 
-### 浏览器登录排查
+### 登录排查
+
+- **能看到控制台，仍提示重新登录**　网页会话和模型 API Key 分别校验。模型列表返回 401 时，插件会用密钥额度接口复核。密钥额度接口返回 401 时，卡片会提示更换模型密钥，网页刷新成功后仍保留该提示。若已保存同一账号的有效密钥，请在原账号选择 **重新登录 → Ziro API Key 登录**。插件核对密钥和网页账号后会保留有效网页会话。若手头没有完整密钥，可选 **重新登录 → 系统 Chrome 登录 → 在 Ziro 创建一把名为 Magpie 的新密钥**。
 
 - **Cloudflare 验证失败**　0.2.0 的登录窗口启用了 Chrome 远程调试，可能影响人机验证。0.2.1 改为普通 Chrome 窗口供本人登录。若仍失败，请核对 Magpie 账号代理与平时能登录官网的网络是否一致，检查 JavaScript 和 Cookie 权限，并记录「故障排除」里的错误码或 Ray ID。[Cloudflare 浏览器支持说明](https://developers.cloudflare.com/cloudflare-challenges/reference/supported-browsers/)
 - **关窗后未找到会话**　请确认控制台已经加载，且 Chrome 允许 Ziro 保留 Cookie。若网站仅签发关窗即失效的会话，插件无法在关窗后导入。此时仍可使用 API Key 调用模型和查询额度。
@@ -41,7 +43,9 @@ magpie plugin login ziro
 
 - Base URL 为 `https://ziro.bot.cd/v1`。推理使用 `POST /v1/responses`，支持 SSE、工具调用、`previous_response_id` 和 `prompt_cache_key`。站点关闭了 `/v1/chat/completions`。插件会在本地拒绝发往该路径的请求。[接入文档](https://ziro.bot.cd/docs#responses)
 - API Key 登录和刷新密钥额度使用 `GET /v1/quota`，刷新模型使用 `GET /v1/models`。推理请求限用于 Ziro 的 HTTPS 接口，插件移除调用方的 Cookie 和其他密钥头，并拒绝跟随重定向。[认证方式](https://ziro.bot.cd/docs#auth)
-- 全模型共享账号并发，插件按 L1 设置为 4 路。`gpt-6.3-astra` 另有总并发的 30% 子上限，向下取整。站点最多排队 8 秒，超限返回 429。插件保留客户端传入的 `Idempotency-Key` 和上游限流响应，每次推理只提交一次。请求体上限 128 MB，上游读取超时 600 秒。[限流与并发](https://ziro.bot.cd/docs#limits)
+- **动态并发**　每个账号的模型共享一条队列。刷新额度时优先采用 `/v1/quota` 的 `effective_concurrency`，缺失时采用控制台的 `concurrency.limit` 或 `benefits.effectiveConcurrency`。插件首次发送推理请求或上限缓存超过 60 秒时会按需查询。查询失败时沿用最近有效值，首次读取失败时暂用 4 路，15 秒后可再次查询。Magpie 中手动设置的更低上限仍会生效。
+- 上限提高时立即放行排队请求，降低时等待已发出的请求结束。流式请求在响应结束、报错或取消后释放名额。队列在当前插件进程内生效，其他客户端的占用由上游统一计算。
+- `gpt-6.3-astra` 另有总并发的 30% 子上限，向下取整。站点最多排队 8 秒，超限返回 429。插件保留客户端传入的 `Idempotency-Key` 和上游限流响应，每次推理只提交一次。请求体上限 128 MB，上游读取超时 600 秒。[限流与并发](https://ziro.bot.cd/docs#limits)
 
 以下为 2026 年 12 月 29 日的公开报价，价格单位为美元 / 百万 Token，网站另列 0.1× 倍率。临时体验资格可能改变账号可用范围，插件以密钥实际返回的模型为准。[模型目录](https://ziro.bot.cd/#models)
 
@@ -88,4 +92,4 @@ magpie plugin login ziro
 
 ## 验证
 
-从插件目录运行 `node --test` 或 `bun test`。测试覆盖密钥和浏览器登录、会话更新、名片统计、并发签到、重置卡按钮及核销资格、流式转发。另在 Windows 下用 Magpie 0.1.8045、系统 Chrome 与本地模拟站点验证了控制台加载后自动关窗、宿主重启和会话过期流程。
+从插件目录运行 `node --test` 或 `bun test`。测试覆盖密钥和浏览器登录、会话更新、名片统计、并发签到、重置卡、账号并发升降、排队取消和流式转发。另在 Windows 下用 Magpie 0.1.8045、系统 Chrome 与本地模拟站点验证了控制台自动关窗、宿主重启、双账号并发和更换失效密钥。

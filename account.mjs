@@ -1,5 +1,6 @@
 import { openChrome } from "./browser.mjs"
-import { dashboard, resetButton, resetState } from "./dashboard.mjs"
+import { concurrency } from "./concurrency.mjs"
+import { resetButton, resetState } from "./dashboard.mjs"
 import { openSession, panelClient, PanelError, RELOGIN, sealSession, SITE } from "./session.mjs"
 
 const links = [
@@ -48,15 +49,31 @@ async function redeem(panel, me, id) {
   return { message: "已核销 1 张重置卡" + suffix }
 }
 
+async function matchKey(panel, key) {
+  const { keys } = await panel.request("keys")
+  const matches = Array.isArray(keys) && keys.some(item => item?.status === "ACTIVE" &&
+    typeof item.prefix === "string" && item.prefix.length > 8 && key.startsWith(item.prefix))
+  if (!matches) throw new PanelError("当前密钥与 Ziro 网页账号的有效密钥不匹配，请核对账号及密钥。")
+}
+
+export async function metadataForKey(account, key, fetchImpl, signal) {
+  const metadata = account?.metadata
+  if (!metadata?.ziroSession) return undefined
+  if (account.key === key) return metadata
+  const cookie = await openSession(metadata.ziroSession)
+  const panel = panelClient(fetchImpl, cookie, signal)
+  await panel.account(metadata.ziroUserId)
+  await matchKey(panel, key)
+  if (panel.cookie === cookie) return metadata
+  return { ...metadata, ziroSession: await sealSession(panel.cookie) }
+}
+
 async function loginKey(panel, values, account, validate) {
   const manual = values.keyMode === "manual"
   const key = manual ? String(values.apiKey ?? "").trim() : account?.key
   if (key && values.keyMode !== "create") {
     if (!keyPattern.test(key)) throw new PanelError("请填写完整的 Ziro API Key。")
-    const { keys } = await panel.request("keys")
-    const matches = Array.isArray(keys) && keys.some(item => item?.status === "ACTIVE" &&
-      typeof item.prefix === "string" && item.prefix.length > 8 && key.startsWith(item.prefix))
-    if (!matches) throw new PanelError("当前密钥与 Ziro 网页账号的有效密钥不匹配，请核对账号及密钥。")
+    await matchKey(panel, key)
     try { await validate(key) } catch {
       throw new PanelError("Ziro 密钥校验失败，请检查密钥及网络后重新登录。")
     }
@@ -173,9 +190,11 @@ export function webAccount(input, { fetchImpl, validateKey, browser = openChrome
 
   async function usage(auth, signal) {
     return withPanel(auth, signal, async (panel, me) => {
+      if (!Number.isFinite(me.user.quotaAvailable ?? me.user.quota)) throw new PanelError("Ziro 控制台未返回有效余额。")
       const [card, summary] = await Promise.allSettled([panel.request("card"), panel.request("summary")])
       signal?.throwIfAborted()
-      return dashboard(me, card.value?.card, summary.value, webLinks)
+      const limit = concurrency(me.concurrency?.limit) ?? concurrency(me.benefits?.effectiveConcurrency)
+      return { me, card: card.value?.card, summary: summary.value, limit }
     })
   }
 

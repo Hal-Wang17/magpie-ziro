@@ -1,5 +1,3 @@
-import { PanelError } from "./session.mjs"
-
 const format = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 })
 const number = value => typeof value === "number" && Number.isFinite(value) ? format.format(value) : "—"
 const text = value => typeof value === "string" ? value.trim().replace(/[\r\n\t]/g, " ").slice(0, 64) : ""
@@ -89,10 +87,9 @@ function cardRows(card) {
   return rows
 }
 
-export function dashboard(me, card, summary, links) {
+export function dashboard({ me, card, summary }, links, limit) {
   const { user, checkin, concurrency, resetCards, benefits } = me
   const balance = user.quotaAvailable ?? user.quota
-  if (!Number.isFinite(balance)) throw new PanelError("Ziro 控制台未返回有效余额。")
   const windows = [{ name: "可用额度", balance, unit: "额度" }]
   const actions = []
   if (checkin) {
@@ -106,7 +103,6 @@ export function dashboard(me, card, summary, links) {
     windows.push(row("重置卡条件", reset.message))
   }
   actions.push(reset.action ?? resetButton, ...links)
-  const limit = concurrency?.limit ?? benefits?.effectiveConcurrency
   const active = concurrency?.active
   if (limit != null) {
     const discount = benefits?.effectiveDiscount != null ? " · 消耗 " + number(benefits.effectiveDiscount) + "×" : ""

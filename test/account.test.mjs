@@ -34,6 +34,7 @@ async function fixture(handle, options = {}) {
     if (path.startsWith("/v1/")) {
       assert.equal(headers.get("authorization"), "Bearer " + key)
       assert.equal(headers.has("cookie"), false)
+      if (options.api) return options.api(path)
       if (path === "/v1/quota") return Response.json({ quota_balance: 23, level: 1, available_models: ["example"] })
       return Response.json({ data: [{ id: "example" }] })
     }
@@ -106,6 +107,42 @@ test("账号或密钥不匹配时停止绑定，取消登录会关闭浏览器",
   await cancelled.cancel()
   assert.equal(app.closed(), 3)
   assert.ok(app.calls.every(([method]) => method === "GET"))
+})
+
+test("在原账号上换密钥会校验网页归属，保留同一账号会话并拒绝其他密钥", async () => {
+  const previous = { ...await getAuth(), key: "sk-ziro-old-fixture" }
+  const item = { status: "ACTIVE", prefix: key.slice(0, 14) }
+  const app = await fixture(path => Response.json(path === "/api/me" ? account() : { keys: [item] }))
+  const replace = () => app.auth.methods[0].authorize({ apiKey: key }, { account: previous })
+  const result = await replace()
+  assert.equal(result.type, "success")
+  assert.equal(result.key, key)
+  assert.deepEqual(result.metadata, previous.metadata)
+  assert.equal(app.auth.same(previous, result), true)
+  item.prefix = "sk-ziro-foreign"
+  assert.match((await replace()).error, /不匹配/)
+  assert.ok(app.calls.every(([method]) => method === "GET"))
+})
+
+test("模型列表与额度拒绝同一密钥时，网页成功不会误报已恢复", async () => {
+  let status = 401
+  const me = { ...account(), concurrency: { active: 1, limit: 6 } }
+  const app = await fixture(path => Response.json(path === "/api/me" ? me : {}), {
+    api: () => Response.json({ quota_balance: 23, effective_concurrency: 8 }, { status }),
+  })
+  await assert.rejects(app.provider.models({}, { auth: await getAuth() }), { signIn: "expired" })
+  const card = await app.auth.usage(getAuth)
+  assert.equal(card.signIn, "expired")
+  assert.match(card.windows[1].display, /API Key 登录/)
+  assert.ok(card.windows.some(w => w.name === "每日签到"))
+  assert.match(card.windows.find(w => w.name === "账号并发").display, /1\/6 路/)
+  status = 503
+  assert.equal((await app.auth.usage(getAuth)).signIn, "kept")
+  status = 200
+  const recovered = await app.auth.usage(getAuth)
+  assert.equal(recovered.signIn, undefined)
+  assert.equal(recovered.windows.some(w => w.name === "模型密钥"), false)
+  assert.match(recovered.windows.find(w => w.name === "账号并发").display, /1\/8 路/)
 })
 
 test("只有明确选择新建才发送一次密钥创建请求", async () => {
