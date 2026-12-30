@@ -6,7 +6,7 @@ const percent = value => Number.isFinite(value) ? number(value) + "%" : "—"
 const rate = value => percent(value <= 1 && Number.isFinite(value) ? value * 100 : value)
 const pair = (a, b) => number(a) + "/" + number(b)
 
-export const resetButton = { id: "reset-status", label: "重置卡" }
+export const resetButton = { id: "reset-status", label: "使用重置卡" }
 
 export function resetState(me) {
   const cards = me.resetCards
@@ -87,7 +87,7 @@ function cardRows(card) {
   return rows
 }
 
-export function dashboard({ me, card, summary }, links, limit) {
+export function dashboard({ me, card, summary }, limit) {
   const { user, checkin, concurrency, resetCards, benefits } = me
   const balance = user.quotaAvailable ?? user.quota
   const windows = [{ name: "可用额度", balance, unit: "额度" }]
@@ -102,7 +102,7 @@ export function dashboard({ me, card, summary }, links, limit) {
     windows.push(row("404 重置卡", "月卡剩余 " + pair(resetCards.monthlyRemaining, resetCards.monthlyLimit) + " · 永久赠卡 " + number(resetCards.bonusRemaining) + " 张"))
     windows.push(row("重置卡条件", reset.message))
   }
-  actions.push(reset.action ?? resetButton, ...links)
+  actions.push(reset.action ?? resetButton)
   const active = concurrency?.active
   if (limit != null) {
     const discount = benefits?.effectiveDiscount != null ? " · 消耗 " + number(benefits.effectiveDiscount) + "×" : ""

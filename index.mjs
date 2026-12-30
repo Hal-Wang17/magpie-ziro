@@ -1,4 +1,4 @@
-import { metadataForKey, webAccount, webLinks } from "./account.mjs"
+import { metadataForKey, webAccount } from "./account.mjs"
 import { accountQueues, concurrency } from "./concurrency.mjs"
 import { dashboard, resetButton } from "./dashboard.mjs"
 import { SITE } from "./session.mjs"
@@ -77,7 +77,7 @@ function quotaCard(data) {
   return {
     kind: "balance", plan: plan ? "Ziro · " + plan : "Ziro",
     balance: String(balance) + " 额度", windows,
-    actions: [resetButton, ...webLinks],
+    actions: [resetButton],
   }
 }
 
@@ -150,7 +150,7 @@ export const ZiroPlugin = async (input = {}, options = {}) => {
     const limit = quota.value?.limit ?? panel.value?.limit
     queueFor(auth, key).update(limit)
     if (panel.value) {
-      const card = dashboard(panel.value, webLinks, limit)
+      const card = dashboard(panel.value, limit)
       if (quota.reason) {
         // A working website session says nothing about the model API key.
         // A clean usage result would clear Magpie's model sign-in warning.

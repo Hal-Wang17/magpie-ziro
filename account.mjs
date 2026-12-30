@@ -3,11 +3,6 @@ import { concurrency } from "./concurrency.mjs"
 import { resetButton, resetState } from "./dashboard.mjs"
 import { openSession, panelClient, PanelError, RELOGIN, sealSession, SITE } from "./session.mjs"
 
-const links = [
-  { id: "console", label: "打开控制台", path: "/console" },
-  { id: "card", label: "开发者名片", path: "/card" },
-]
-export const webLinks = links.map(({ id, label }) => ({ id, label }))
 const needBrowser = "请在该账号上选择系统 Chrome 重新登录，启用签到、重置卡和名片。"
 const keyPattern = /^sk-ziro-[!-~]+$/
 
@@ -224,8 +219,6 @@ export function webAccount(input, { fetchImpl, validateKey, browser = openChrome
   }
 
   async function action(getAuth, _provider, { id, signal } = {}) {
-    const link = links.find(item => item.id === id)
-    if (link) return { url: SITE + link.path }
     if (id === resetButton.id) {
       const auth = await getAuth()
       if (!auth?.metadata?.ziroSession) return { message: needBrowser }

@@ -170,8 +170,8 @@ test("面板显示名片与用量，普通刷新仅查询，单项异常保留�
   assert.match(fields["会话深度"], /127,000.*35/)
   assert.match(fields["近 24h 用量"], /暂时/)
   assert.match(fields["已解锁模型"], /1 个/)
-  assert.deepEqual(card.actions.map(a => a.id), ["checkin", "redeem-monthly", "console", "card"])
-  assert.deepEqual(card.actions.map(a => a.label), ["立即签到", "重置卡", "打开控制台", "开发者名片"])
+  assert.deepEqual(card.actions.map(a => a.id), ["checkin", "redeem-monthly"])
+  assert.deepEqual(card.actions.map(a => a.label), ["立即签到", "使用重置卡"])
   assert.match(card.actions[1].confirm, /1 张月卡/)
   assert.ok(app.calls.every(([method]) => method === "GET"))
 })
@@ -206,13 +206,13 @@ test("404 卡遵循解锁、额度、冷却、风控和服务端可用性，月�
   ]) assert.equal(state(patch).action, undefined)
 })
 
-test("签到后重置卡仍在控制台前，冷却时点击显示剩余时间", async () => {
+test("签到后仅显示使用重置卡按钮，冷却时点击显示剩余时间", async () => {
   const me = account()
   me.checkin.checkedInToday = true
   me.resetCards.cooldownRemainingSec = 60
   const app = await fixture(path => Response.json(path === "/api/me" ? me : {}))
   const card = await app.auth.usage(getAuth)
-  assert.deepEqual(card.actions.map(a => a.label), ["重置卡", "打开控制台", "开发者名片"])
+  assert.deepEqual(card.actions.map(a => a.label), ["使用重置卡"])
   const [button] = card.actions
   assert.equal(button.confirm, undefined)
   const result = await app.auth.action(getAuth, {}, { id: button.id })
@@ -225,7 +225,7 @@ test("缺少卡信息时保留按钮，资格变更时先刷新确认，再允�
   delete me.resetCards
   const app = await fixture(path => Response.json(path === "/api/me" ? me : {}))
   const card = await app.auth.usage(getAuth)
-  const button = card.actions.find(action => action.label === "重置卡")
+  const button = card.actions.find(action => action.label === "使用重置卡")
   assert.equal(button.id, "reset-status")
   const check = () => app.auth.action(getAuth, {}, { id: button.id })
   assert.match((await check()).message, /暂未获取/)
@@ -253,7 +253,7 @@ test("网页会话过期保留模型密钥，纯密钥账号也能继续查询",
   const usage = await app.auth.usage(getAuth)
   assert.equal(usage.balance, "23 额度")
   assert.equal(usage.signIn, "kept")
-  assert.deepEqual(usage.actions.map(a => a.label), ["重置卡", "打开控制台", "开发者名片"])
+  assert.deepEqual(usage.actions.map(a => a.label), ["使用重置卡"])
   await assert.rejects(app.auth.action(getAuth, {}, { id: usage.actions[0].id }), /网页会话已失效/)
   assert.match(usage.windows.at(-1).display, /重新.*登录/)
   assert.equal((await app.auth.checkin(getAuth)).outcome, "action_required")
